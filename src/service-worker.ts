@@ -9,7 +9,8 @@ const dev = import.meta.env.DEV;
 const sw = self as unknown as ServiceWorkerGlobalScope;
 
 /* Versioned, so a deploy never serves a mix of old and new assets. */
-const CACHE = `halp-tools-${version}`;
+const CACHE_PREFIX = 'halp-tools-';
+const CACHE = `${CACHE_PREFIX}${version}`;
 
 /* Hashed app chunks, static files, and the prerendered HTML for every route. Together
    these are the whole app, which is why it works offline from a cold start. */
@@ -20,7 +21,7 @@ sw.addEventListener('install', (event) => {
 	event.waitUntil(
 		(async () => {
 			const cache = await caches.open(CACHE);
-			await cache.addAll(PRECACHE);
+			await cache.addAll(PRECACHE.map((path) => new Request(path, { cache: 'reload' })));
 			await sw.skipWaiting();
 		})()
 	);
@@ -30,7 +31,7 @@ sw.addEventListener('activate', (event) => {
 	event.waitUntil(
 		(async () => {
 			for (const key of await caches.keys()) {
-				if (key !== CACHE) await caches.delete(key);
+				if (key.startsWith(CACHE_PREFIX) && key !== CACHE) await caches.delete(key);
 			}
 			await sw.clients.claim();
 		})()
@@ -51,27 +52,39 @@ sw.addEventListener('fetch', (event) => {
 		(async () => {
 			const cache = await caches.open(CACHE);
 
-			/* Precached entries are immutable for this version, so skip the network. */
-			if (PRECACHED.has(url.pathname)) {
+			const isNavigation = request.mode === 'navigate';
+			const precached = PRECACHED.has(url.pathname);
+
+			// Keep assets fast, but revalidate HTML on every online navigation.
+			if (!isNavigation && precached) {
 				const hit = await cache.match(url.pathname);
 				if (hit) return hit;
 			}
 
+			let response: Response | undefined;
 			try {
-				const response = await fetch(request);
-				if (response.status === 200 && response.type === 'basic') {
-					await cache.put(request, response.clone());
+				response = await fetch(request, isNavigation ? { cache: 'no-cache' } : undefined);
+			} catch {
+				// The network may be unavailable.
+			}
+
+			if (response && (!isNavigation || response.status < 500)) {
+				if (response.status === 200 && response.type === 'basic' && !response.redirected) {
+					await cache.put(request, response.clone()).catch(() => undefined);
 				}
 				return response;
-			} catch {
-				const hit = await cache.match(request);
-				if (hit) return hit;
-				return new Response('Offline', {
+			}
+
+			return (
+				(await cache.match(request)) ??
+				(isNavigation && precached ? await cache.match(url.pathname) : undefined) ??
+				response ??
+				new Response('Offline', {
 					status: 503,
 					statusText: 'Offline',
 					headers: { 'content-type': 'text/plain' }
-				});
-			}
+				})
+			);
 		})()
 	);
 });
