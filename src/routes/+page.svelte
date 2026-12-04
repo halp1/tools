@@ -15,6 +15,11 @@
 			slug: 'scoreboard',
 			name: 'Scoreboard',
 			description: 'Track scores for any game, any number of players, with custom point amounts.'
+		},
+		{
+			slug: 'blackjack',
+			name: 'Blackjack',
+			description: 'Look up basic strategy or play solo with optional virtual chips.'
 		}
 	];
 
