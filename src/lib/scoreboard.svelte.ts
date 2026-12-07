@@ -147,26 +147,31 @@ const forget = () => {
 	}
 };
 
+const snapshotGame = () => ({
+	phase: game.phase,
+	players: game.players.map((p) => ({ name: p.name, score: p.score })),
+	steps: [...game.steps],
+	customAmount: game.customAmount
+});
+
+let lastSnapshot: string | undefined;
+
 export const saveGame = () => {
 	if (!browser) return;
-	const payload: Persisted = {
-		version: STORAGE_VERSION,
-		savedAt: Date.now(),
-		phase: game.phase,
-		players: game.players.map((p) => ({ name: p.name, score: p.score })),
-		steps: [...game.steps],
-		customAmount: game.customAmount
-	};
+	const snapshot = snapshotGame();
+	const serialized = JSON.stringify(snapshot);
+	if (serialized === lastSnapshot) return;
+
 	try {
+		const payload: Persisted = { version: STORAGE_VERSION, savedAt: Date.now(), ...snapshot };
 		localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+		lastSnapshot = serialized;
 	} catch {
 		// storage full or blocked; the game still works for this session
 	}
 };
 
-export const loadGame = () => {
-	if (!browser) return;
-
+const restoreGame = () => {
 	let raw: string | null;
 	try {
 		raw = localStorage.getItem(STORAGE_KEY);
@@ -180,6 +185,7 @@ export const loadGame = () => {
 		saved = JSON.parse(raw);
 	} catch {
 		forget();
+		newGame();
 		return;
 	}
 
@@ -189,6 +195,7 @@ export const loadGame = () => {
 		Date.now() - saved.savedAt > MAX_AGE_MS
 	) {
 		forget();
+		newGame();
 		return;
 	}
 
@@ -200,4 +207,11 @@ export const loadGame = () => {
 
 	/* A board with nothing on it is a dead end: send them back to setup. */
 	if (game.players.length === 0) newGame();
+};
+
+export const loadGame = () => {
+	if (!browser) return;
+	restoreGame();
+	// Mounting the page should only start tracking edits, without writing a fresh timestamp.
+	lastSnapshot = JSON.stringify(snapshotGame());
 };

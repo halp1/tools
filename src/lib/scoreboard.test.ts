@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test, type TestContext } from 'node:test';
+import { compileModule } from 'svelte/compiler';
+import ts from 'typescript';
+
+const storageKey = 'halp-tools:scoreboard';
+const sixHours = 6 * 60 * 60 * 1000;
+
+// Use Svelte's client transform so the tests can run with Bun and no browser dependency.
+const source = readFileSync(new URL('./scoreboard.svelte.ts', import.meta.url), 'utf8');
+const javascript = ts.transpileModule(source, {
+	compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext }
+}).outputText;
+const clientModule = compileModule(javascript, { generate: 'client' })
+	.js.code.replace(
+		"'svelte/internal/client'",
+		JSON.stringify(import.meta.resolve('svelte/internal/client'))
+	)
+	.replace("import { browser } from '$app/environment';", 'const browser = true;');
+
+async function openScoreboard() {
+	const freshModule = `${clientModule}\n// ${crypto.randomUUID()}`;
+	const url = `data:text/javascript;base64,${Buffer.from(freshModule).toString('base64')}`;
+	return (await import(url)) as typeof import('./scoreboard.svelte.ts');
+}
+
+function withStorage(t: TestContext) {
+	const storage = new Map<string, string>();
+	t.mock.method(Date, 'now', () => 100);
+	const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+	Object.defineProperty(globalThis, 'localStorage', {
+		configurable: true,
+		value: {
+			getItem: (key: string) => storage.get(key) ?? null,
+			setItem: (key: string, value: string) => storage.set(key, value),
+			removeItem: (key: string) => storage.delete(key)
+		}
+	});
+	t.after(() => {
+		if (original) Object.defineProperty(globalThis, 'localStorage', original);
+		else Reflect.deleteProperty(globalThis, 'localStorage');
+	});
+	return storage;
+}
+
+type Scoreboard = Awaited<ReturnType<typeof openScoreboard>>;
+
+function startRound(board: Scoreboard) {
+	const player = board.game.players[0];
+	player.name = 'Alice';
+	board.start();
+	board.adjust(player.id, 5);
+	return board.game.players[0];
+}
+
+test('opening a saved board without changing it does not extend its expiry', async (t) => {
+	const storage = withStorage(t);
+	const board = await openScoreboard();
+	startRound(board);
+	board.saveGame();
+	const initialSave = storage.get(storageKey);
+
+	const reopened = await openScoreboard();
+	t.mock.method(Date, 'now', () => sixHours);
+	reopened.loadGame();
+	assert.equal(reopened.game.players[0].score, 5);
+	reopened.saveGame();
+	assert.equal(storage.get(storageKey), initialSave);
+
+	reopened.adjust(reopened.game.players[0].id, 1);
+	reopened.saveGame();
+	const updated = JSON.parse(storage.get(storageKey)!);
+	assert.equal(updated.savedAt, sixHours);
+	assert.equal(updated.players[0].score, 6);
+});
+
+test('reopening an expired board in the same tab clears the old game', async (t) => {
+	const storage = withStorage(t);
+	const board = await openScoreboard();
+	startRound(board);
+	board.saveGame();
+
+	t.mock.method(Date, 'now', () => sixHours + 101);
+	board.loadGame();
+	board.saveGame();
+	assert.equal(board.game.phase, 'setup');
+	assert.equal(board.game.players[0].name, '');
+	assert.equal(storage.has(storageKey), false);
+});
