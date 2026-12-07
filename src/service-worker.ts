@@ -2,6 +2,7 @@
 /// <reference lib="webworker" />
 
 import { build, files, prerendered, version } from '$service-worker';
+import { offlineNavigationPath } from './lib/offline-navigation';
 
 /* `$app/environment` is off-limits in a service worker, so dev is detected via Vite. */
 const dev = import.meta.env.DEV;
@@ -16,6 +17,7 @@ const CACHE = `${CACHE_PREFIX}${version}`;
    these are the whole app, which is why it works offline from a cold start. */
 const PRECACHE = [...build, ...files, ...prerendered];
 const PRECACHED = new Set(PRECACHE);
+const PRERENDERED = new Set(prerendered);
 
 sw.addEventListener('install', (event) => {
 	event.waitUntil(
@@ -75,9 +77,21 @@ sw.addEventListener('fetch', (event) => {
 				return response;
 			}
 
+			const cached = await cache.match(request);
+			if (cached) return cached;
+
+			const fallback = isNavigation && offlineNavigationPath(url.pathname, PRERENDERED);
+			if (fallback) {
+				const page = await cache.match(fallback);
+				if (page) {
+					if (fallback === url.pathname) return page;
+					// Relative assets need to resolve from the canonical page URL.
+					url.pathname = fallback;
+					return Response.redirect(url);
+				}
+			}
+
 			return (
-				(await cache.match(request)) ??
-				(isNavigation && precached ? await cache.match(url.pathname) : undefined) ??
 				response ??
 				new Response('Offline', {
 					status: 503,
