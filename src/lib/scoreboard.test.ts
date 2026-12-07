@@ -102,6 +102,38 @@ test('same-tab navigation keeps undo, but a fresh tab or an external edit does n
 	assert.equal(board.lastChange(), null);
 });
 
+test('reopening clears a deleted save but keeps the board if storage is unavailable', async (t) => {
+	const storage = withStorage(t);
+	const board = await openScoreboard();
+	startRound(board);
+	board.saveGame();
+
+	const read = t.mock.method(localStorage, 'getItem', () => {
+		throw new Error('Storage unavailable');
+	});
+	board.loadGame();
+	assert.equal(board.game.players[0].score, 5);
+	assert.deepEqual(board.lastChange(), { name: 'Alice', delta: 5 });
+	read.mock.restore();
+
+	storage.delete(storageKey);
+	board.loadGame();
+	board.saveGame();
+	assert.equal(board.game.phase, 'setup');
+	assert.equal(board.lastChange(), null);
+	assert.equal(storage.has(storageKey), false);
+
+	const unsaved = await openScoreboard();
+	startRound(unsaved);
+	t.mock.method(localStorage, 'setItem', () => {
+		throw new Error('Storage full');
+	});
+	unsaved.saveGame();
+	unsaved.loadGame();
+	assert.equal(unsaved.game.players[0].score, 5);
+	assert.deepEqual(unsaved.lastChange(), { name: 'Alice', delta: 5 });
+});
+
 test('reopening an expired board in the same tab clears the old game', async (t) => {
 	const storage = withStorage(t);
 	const board = await openScoreboard();

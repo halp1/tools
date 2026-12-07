@@ -165,6 +165,7 @@ const snapshotGame = () => ({
 });
 
 let lastSnapshot: string | undefined;
+let hasSavedGame = false;
 
 export const saveGame = () => {
 	if (!browser) return;
@@ -175,6 +176,7 @@ export const saveGame = () => {
 	try {
 		const payload: Persisted = { version: STORAGE_VERSION, savedAt: Date.now(), ...snapshot };
 		localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+		hasSavedGame = true;
 		lastSnapshot = serialized;
 	} catch {
 		// storage full or blocked; the game still works for this session
@@ -188,8 +190,13 @@ const restoreGame = () => {
 	} catch {
 		return;
 	}
-	if (!raw) return;
+	if (raw === null) {
+		if (hasSavedGame) newGame();
+		hasSavedGame = false;
+		return;
+	}
 
+	hasSavedGame = false;
 	let saved: unknown;
 	try {
 		saved = JSON.parse(raw);
@@ -209,6 +216,7 @@ const restoreGame = () => {
 		return;
 	}
 
+	hasSavedGame = true;
 	const savedSnapshot = {
 		phase: saved.phase,
 		players: saved.players.map(({ name, score }) => ({ name, score })),
