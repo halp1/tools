@@ -78,7 +78,7 @@ export const adjust = (id: number, delta: number) => {
 	if (!player) return;
 	const previousScore = player.score;
 	const score = round(previousScore + delta);
-	if (!Number.isFinite(score)) return;
+	if (!Number.isFinite(score) || score === previousScore) return;
 	player.score = score;
 	game.history = [...game.history, { playerId: id, delta, previousScore }];
 };

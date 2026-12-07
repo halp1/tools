@@ -103,6 +103,17 @@ test('a large finite score survives a reload and an overflowing adjustment leave
 	assert.equal(reopened.game.players[0].score, 1e308);
 });
 
+test('a rounded no-op does not consume undo or replace the last change', async () => {
+	const board = await openScoreboard();
+	const player = startRound(board);
+	board.adjust(player.id, 0.001);
+
+	assert.equal(player.score, 5);
+	assert.deepEqual(board.lastChange(), { name: 'Alice', delta: 5 });
+	board.undo();
+	assert.equal(player.score, 0);
+});
+
 test('undo restores the exact previous score when a fractional change was rounded', async () => {
 	const board = await openScoreboard();
 	const player = startRound(board);
