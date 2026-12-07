@@ -1,7 +1,8 @@
 /// <reference types="@sveltejs/kit" />
 /// <reference lib="webworker" />
 
-import { build, files, prerendered, version } from '$service-worker';
+import { base, build, files, prerendered, version } from '$service-worker';
+import { previousBuildAssets } from './lib/offline-assets';
 import { offlineNavigationPath } from './lib/offline-navigation';
 
 /* `$app/environment` is off-limits in a service worker, so dev is detected via Vite. */
@@ -9,9 +10,16 @@ const dev = import.meta.env.DEV;
 
 const sw = self as unknown as ServiceWorkerGlobalScope;
 
-/* Versioned, so a deploy never serves a mix of old and new assets. */
 const CACHE_PREFIX = 'halp-tools-';
 const CACHE = `${CACHE_PREFIX}${version}`;
+const previous = previousBuildAssets(
+	caches,
+	CACHE_PREFIX,
+	CACHE,
+	sw.location.origin,
+	base,
+	new Set(build)
+);
 
 /* Hashed app chunks, static files, and the prerendered HTML for every route. Together
    these are the whole app, which is why it works offline from a cold start. */
@@ -23,7 +31,12 @@ sw.addEventListener('install', (event) => {
 	event.waitUntil(
 		(async () => {
 			const cache = await caches.open(CACHE);
-			await cache.addAll(PRECACHE.map((path) => new Request(path, { cache: 'reload' })));
+			try {
+				await cache.addAll(PRECACHE.map((path) => new Request(path, { cache: 'reload' })));
+			} catch (error) {
+				await caches.delete(CACHE);
+				throw error;
+			}
 			await sw.skipWaiting();
 		})()
 	);
@@ -32,9 +45,7 @@ sw.addEventListener('install', (event) => {
 sw.addEventListener('activate', (event) => {
 	event.waitUntil(
 		(async () => {
-			for (const key of await caches.keys()) {
-				if (key.startsWith(CACHE_PREFIX) && key !== CACHE) await caches.delete(key);
-			}
+			await previous.prune();
 			await sw.clients.claim();
 		})()
 	);
@@ -60,6 +71,11 @@ sw.addEventListener('fetch', (event) => {
 			// Keep assets fast, but revalidate HTML on every online navigation.
 			if (!isNavigation && precached) {
 				const hit = await cache.match(url.pathname);
+				if (hit) return hit;
+			}
+
+			if (!isNavigation && !precached) {
+				const hit = await previous.match(request);
 				if (hit) return hit;
 			}
 
