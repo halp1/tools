@@ -75,6 +75,33 @@ test('opening a saved board without changing it does not extend its expiry', asy
 	assert.equal(updated.players[0].score, 6);
 });
 
+test('same-tab navigation keeps undo, but a fresh tab or an external edit does not', async (t) => {
+	const storage = withStorage(t);
+	const board = await openScoreboard();
+	startRound(board);
+	board.saveGame();
+
+	board.loadGame();
+	assert.deepEqual(board.lastChange(), { name: 'Alice', delta: 5 });
+
+	const fresh = await openScoreboard();
+	fresh.loadGame();
+	assert.equal(fresh.game.players[0].score, 5);
+	assert.equal(fresh.lastChange(), null);
+
+	board.undo();
+	assert.equal(board.game.players[0].score, 0);
+	board.adjust(board.game.players[0].id, 2);
+	board.saveGame();
+	const updated = JSON.parse(storage.get(storageKey)!);
+	updated.players[0].score = 10;
+	storage.set(storageKey, JSON.stringify(updated));
+
+	board.loadGame();
+	assert.equal(board.game.players[0].score, 10);
+	assert.equal(board.lastChange(), null);
+});
+
 test('reopening an expired board in the same tab clears the old game', async (t) => {
 	const storage = withStorage(t);
 	const board = await openScoreboard();

@@ -209,6 +209,15 @@ const restoreGame = () => {
 		return;
 	}
 
+	const savedSnapshot = {
+		phase: saved.phase,
+		players: saved.players.map(({ name, score }) => ({ name, score })),
+		steps: saved.steps,
+		customAmount: saved.customAmount
+	};
+	// Unchanged same-tab state can keep its player IDs and in-memory undo history.
+	if (JSON.stringify(savedSnapshot) === JSON.stringify(snapshotGame())) return;
+
 	game.phase = saved.phase;
 	game.players = saved.players.map((p) => ({ id: nextId++, name: p.name, score: p.score }));
 	game.steps = [...saved.steps];
