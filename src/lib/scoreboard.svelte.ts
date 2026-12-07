@@ -11,6 +11,7 @@ export interface Player {
 interface Change {
 	playerId: number;
 	delta: number;
+	previousScore: number;
 }
 
 const STORAGE_KEY = 'halp-tools:scoreboard';
@@ -61,6 +62,9 @@ export const start = () => {
 	game.players = game.players
 		.filter((p) => p.name.trim().length > 0)
 		.map((p) => ({ ...p, name: p.name.trim() }));
+	game.history = game.history.filter((change) =>
+		game.players.some((p) => p.id === change.playerId)
+	);
 	game.phase = 'board';
 };
 
@@ -72,15 +76,18 @@ export const adjust = (id: number, delta: number) => {
 	if (!Number.isFinite(delta) || delta === 0) return;
 	const player = game.players.find((p) => p.id === id);
 	if (!player) return;
-	player.score = round(player.score + delta);
-	game.history = [...game.history, { playerId: id, delta }];
+	const previousScore = player.score;
+	const score = round(previousScore + delta);
+	if (!Number.isFinite(score)) return;
+	player.score = score;
+	game.history = [...game.history, { playerId: id, delta, previousScore }];
 };
 
 export const undo = () => {
 	const last = game.history.at(-1);
 	if (!last) return;
 	const player = game.players.find((p) => p.id === last.playerId);
-	if (player) player.score = round(player.score - last.delta);
+	if (player) player.score = last.previousScore;
 	game.history = game.history.slice(0, -1);
 };
 
@@ -106,7 +113,10 @@ export const newGame = () => {
 };
 
 /* Steps may be fractional (0.5-point games), and repeated float addition drifts. */
-const round = (n: number) => Math.round(n * 100) / 100;
+const round = (n: number) => {
+	const scaled = n * 100;
+	return Number.isFinite(scaled) ? Math.round(scaled) / 100 : n;
+};
 
 interface Persisted {
 	version: number;

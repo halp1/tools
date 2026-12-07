@@ -88,3 +88,45 @@ test('reopening an expired board in the same tab clears the old game', async (t)
 	assert.equal(board.game.players[0].name, '');
 	assert.equal(storage.has(storageKey), false);
 });
+
+test('a large finite score survives a reload and an overflowing adjustment leaves it intact', async (t) => {
+	withStorage(t);
+	const board = await openScoreboard();
+	const player = startRound(board);
+	board.adjust(player.id, 1e308);
+	board.adjust(player.id, 1e308);
+	board.saveGame();
+
+	const reopened = await openScoreboard();
+	reopened.loadGame();
+	assert.equal(reopened.game.phase, 'board');
+	assert.equal(reopened.game.players[0].score, 1e308);
+});
+
+test('undo restores the exact previous score when a fractional change was rounded', async () => {
+	const board = await openScoreboard();
+	const player = startRound(board);
+	board.adjust(player.id, 0.005);
+	assert.equal(player.score, 5.01);
+
+	board.undo();
+	assert.equal(player.score, 5);
+});
+
+test('undo still reaches the remaining players after a name is cleared in setup', async () => {
+	const board = await openScoreboard();
+	const [alice, bob] = board.game.players;
+	alice.name = 'Alice';
+	bob.name = 'Bob';
+	board.start();
+	board.adjust(alice.id, 5);
+	board.adjust(bob.id, 1);
+
+	board.editSetup();
+	board.game.players[1].name = '';
+	board.start();
+
+	assert.deepEqual(board.lastChange(), { name: 'Alice', delta: 5 });
+	board.undo();
+	assert.equal(board.game.players[0].score, 0);
+});
