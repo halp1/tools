@@ -11,6 +11,14 @@
 			.filter((s) => s.startsWith('http://') || s.startsWith('https://'))
 	);
 
+	const previews = $derived.by(() => {
+		const occurrences: Partial<Record<string, number>> = Object.create(null);
+		return images.map((url) => {
+			const occurrence = (occurrences[url] ?? 0) + 1;
+			occurrences[url] = occurrence;
+			return { url, key: `${occurrence}:${url}` };
+		});
+	});
 	const jsonText = $derived(JSON.stringify(images));
 </script>
 
@@ -33,7 +41,7 @@
 	{#if images.length > 0}
 		<!-- max-h (not fixed h) keeps wide panoramas from letterboxing once max-w-full clamps them. -->
 		<div class="flex flex-wrap items-start gap-3">
-			{#each images as url (url)}
+			{#each previews as { url, key } (key)}
 				<img
 					src={url}
 					alt=""
